@@ -1,2 +1,4 @@
 crous_bot.log
 __pycache__/
+# Fichier local contenant ton sujet ntfy secret : ne doit jamais partir sur GitHub
+SUJET_NTFY_SECRET.txt

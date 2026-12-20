@@ -23,6 +23,7 @@ FRANCE = [{"lon": -5.5, "lat": 51.2}, {"lon": 9.8, "lat": 41.2}]
 SEEN_FILE = Path(__file__).with_name("crous_seen.json")
 # Nom secret du topic ntfy : fourni par le secret GitHub NTFY_TOPIC, jamais écrit dans le code.
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")
+MAX_BYTES = 5_000_000
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 
@@ -31,7 +32,10 @@ def http(url, body=None):
     headers = dict(UA, **({"Content-Type": "application/json"} if data else {}))
     req = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode("utf-8")
+        raw = r.read(MAX_BYTES + 1)  # on refuse une réponse anormalement grosse
+    if len(raw) > MAX_BYTES:
+        raise RuntimeError(f"réponse de plus de {MAX_BYTES // 1_000_000} Mo refusée : {url}")
+    return raw.decode("utf-8")
 
 
 def tool_id():

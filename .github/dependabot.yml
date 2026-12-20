@@ -1,0 +1,7 @@
+# Propose automatiquement une mise à jour quand actions/checkout publie un correctif.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
