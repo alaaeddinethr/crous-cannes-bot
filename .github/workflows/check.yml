@@ -1,0 +1,32 @@
+name: Check CROUS Cannes
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # toutes les 5 min (GitHub peut retarder de quelques minutes)
+  workflow_dispatch:         # bouton "Run workflow" pour lancer à la main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: crous-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chercher les offres
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 crous_cannes_bot.py --once
+      - name: Mémoriser les offres déjà vues
+        run: |
+          if ! git diff --quiet crous_seen.json; then
+            git config user.name "crous-bot"
+            git config user.email "crous-bot@users.noreply.github.com"
+            git commit -am "offres vues: mise à jour"
+            git push
+          fi
