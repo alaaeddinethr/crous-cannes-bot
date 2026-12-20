@@ -6,7 +6,8 @@ on:
   workflow_dispatch:         # bouton "Run workflow" pour lancer à la main
 
 permissions:
-  contents: write
+  contents: write   # pour enregistrer crous_seen.json
+  actions: write    # pour garder le planning actif (voir dernière étape)
 
 concurrency:
   group: crous-check
@@ -17,16 +18,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      # Épinglé sur un commit précis (v4.2.2) : une version modifiée ne peut pas s'infiltrer.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false   # le script Python n'a jamais accès au jeton GitHub
+
       - name: Chercher les offres
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: python3 crous_cannes_bot.py --once
-      - name: Mémoriser les offres déjà vues
+        run: python3 crous_cannes_bot.py
+
+      - name: Mémoriser les offres en ligne
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if ! git diff --quiet crous_seen.json; then
+          if ! git diff --quiet -- crous_seen.json; then
             git config user.name "crous-bot"
             git config user.email "crous-bot@users.noreply.github.com"
-            git commit -am "offres vues: mise à jour"
-            git push
+            git commit -m "offres en ligne : mise à jour" -- crous_seen.json
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
           fi
+
+      # GitHub coupe les plannings des dépôts publics après 60 jours sans activité :
+      # réactiver le workflow à chaque passage remet ce compteur à zéro.
+      - name: Garder le planning actif
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable check.yml --repo "$GITHUB_REPOSITORY"
