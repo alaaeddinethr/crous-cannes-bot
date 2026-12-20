@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # Épinglé sur un commit précis (v4.2.2) : une version modifiée ne peut pas s'infiltrer.
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false   # le script Python n'a jamais accès au jeton GitHub
 
