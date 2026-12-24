@@ -24,6 +24,7 @@ SEEN_FILE = Path(__file__).with_name("crous_seen.json")
 # Nom secret du topic ntfy : fourni par le secret GitHub NTFY_TOPIC, jamais écrit dans le code.
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")
 MAX_BYTES = 5_000_000
+ABSENCES_MAX = 3  # environ 15 min avec un passage toutes les 5 min
 # Fermetures annoncées par le CROUS, en UTC (17h et 9h à Paris = 16h et 8h UTC en hiver).
 FERMETURES = [
     (datetime(2026, 12, 24, 16, tzinfo=timezone.utc), datetime(2026, 12, 28, 8, tzinfo=timezone.utc)),
@@ -90,7 +91,10 @@ def run():
         raise RuntimeError(f"0 offre en France avec l'outil {tid} : API probablement modifiée")
     items = search(tid, BOUNDS, 200)["items"]
 
-    previous = set(json.loads(SEEN_FILE.read_text())) if SEEN_FILE.exists() else set()
+    # {id de l'offre: nombre de passages consécutifs où elle était absente}
+    previous = json.loads(SEEN_FILE.read_text()) if SEEN_FILE.exists() else {}
+    if isinstance(previous, list):  # ancien format
+        previous = dict.fromkeys(previous, 0)
     current = {str(int(o["id"])) for o in items}
     new = [o for o in items if str(int(o["id"])) not in previous]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -106,10 +110,12 @@ def run():
             print(f"  !! notification échouée : {e}")
             failed.add(str(int(o["id"])))
 
-    # On mémorise uniquement les offres en ligne maintenant : une offre qui disparaît
-    # puis réapparaît (désistement) sera bien signalée à nouveau. Les offres dont la
+    # Une offre n'est oubliée qu'après ABSENCES_MAX passages d'absence : le site la retire
+    # parfois 5 min la nuit, sans que ce soit un vrai désistement. Les offres dont la
     # notification a échoué ne sont pas mémorisées, pour réessayer au prochain passage.
-    SEEN_FILE.write_text(json.dumps(sorted(current - failed)) + "\n")
+    seen = {i: 0 for i in current - failed}
+    seen.update({i: n + 1 for i, n in previous.items() if i not in current and n + 1 < ABSENCES_MAX})
+    SEEN_FILE.write_text(json.dumps(seen, sort_keys=True) + "\n")
     if failed:
         raise RuntimeError(f"{len(failed)} notification(s) non envoyée(s)")
 
