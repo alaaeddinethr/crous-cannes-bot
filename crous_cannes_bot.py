@@ -24,6 +24,11 @@ SEEN_FILE = Path(__file__).with_name("crous_seen.json")
 # Nom secret du topic ntfy : fourni par le secret GitHub NTFY_TOPIC, jamais écrit dans le code.
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")
 MAX_BYTES = 5_000_000
+# Fermetures annoncées par le CROUS, en UTC (17h et 9h à Paris = 16h et 8h UTC en hiver).
+FERMETURES = [
+    (datetime(2026, 12, 24, 16, tzinfo=timezone.utc), datetime(2026, 12, 28, 8, tzinfo=timezone.utc)),
+    (datetime(2026, 12, 31, 16, tzinfo=timezone.utc), datetime(2027, 1, 4, 8, tzinfo=timezone.utc)),
+]
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 
@@ -109,11 +114,20 @@ def run():
         raise RuntimeError(f"{len(failed)} notification(s) non envoyée(s)")
 
 
+def site_ferme(now):
+    return any(debut <= now < fin for debut, fin in FERMETURES)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         run()
     except Exception as e:
+        # Pendant une fermeture annoncée, on essaie quand même (réouverture anticipée
+        # possible), mais un échec est normal : pas d'e-mail.
+        if site_ferme(datetime.now(timezone.utc)):
+            print(f"Fermeture annoncée du site CROUS, échec attendu : {e}")
+            return
         print(f"ERREUR : {e}")
         sys.exit(1)  # le passage apparaît en échec sur GitHub, qui t'envoie un e-mail
 
