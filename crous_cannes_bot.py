@@ -1,7 +1,7 @@
 """Bot qui surveille les logements CROUS disponibles à Cannes (GitHub Actions).
 
 Usage :
-    NTFY_TOPIC=xxx python crous_cannes_bot.py   # un passage, code de sortie 1 si problème
+    NTFY_TOPIC=xxx python crous_cannes_bot.py   # un passage, code de sortie 1 si un e-mail est utile
 
 Chaque passage compare les offres en ligne à celles du passage précédent
 (crous_seen.json) et envoie une notification ntfy pour chaque offre apparue.
@@ -25,12 +25,18 @@ SEEN_FILE = Path(__file__).with_name("crous_seen.json")
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")
 MAX_BYTES = 5_000_000
 ABSENCES_MAX = 3  # environ 15 min avec un passage toutes les 5 min
+# Panne du site : au plus un e-mail à chacune de ces heures UTC (12h et 18h à Paris en hiver).
+HEURES_RAPPEL = (11, 17)
 # Fermetures annoncées par le CROUS, en UTC (17h et 9h à Paris = 16h et 8h UTC en hiver).
 FERMETURES = [
     (datetime(2026, 12, 24, 16, tzinfo=timezone.utc), datetime(2026, 12, 28, 8, tzinfo=timezone.utc)),
     (datetime(2026, 12, 31, 16, tzinfo=timezone.utc), datetime(2027, 1, 4, 8, tzinfo=timezone.utc)),
 ]
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+
+
+class NotificationEchouee(Exception):
+    """Une offre a été trouvée mais n'a pas pu être envoyée sur le téléphone."""
 
 
 def http(url, body=None):
@@ -117,11 +123,19 @@ def run():
     seen.update({i: n + 1 for i, n in previous.items() if i not in current and n + 1 < ABSENCES_MAX})
     SEEN_FILE.write_text(json.dumps(seen, sort_keys=True) + "\n")
     if failed:
-        raise RuntimeError(f"{len(failed)} notification(s) non envoyée(s)")
+        raise NotificationEchouee(f"{len(failed)} notification(s) non envoyée(s)")
 
 
 def site_ferme(now):
     return any(debut <= now < fin for debut, fin in FERMETURES)
+
+
+def merite_un_email(erreur, now):
+    """Une alerte perdue : tout de suite. Un site en panne : seulement aux heures de rappel,
+    car le CROUS ferme parfois plus tôt que prévu et un e-mail toutes les 5 min ne sert à rien."""
+    if isinstance(erreur, NotificationEchouee):
+        return True
+    return not site_ferme(now) and now.hour in HEURES_RAPPEL and now.minute < 5
 
 
 def main():
@@ -129,13 +143,10 @@ def main():
     try:
         run()
     except Exception as e:
-        # Pendant une fermeture annoncée, on essaie quand même (réouverture anticipée
-        # possible), mais un échec est normal : pas d'e-mail.
-        if site_ferme(datetime.now(timezone.utc)):
-            print(f"Fermeture annoncée du site CROUS, échec attendu : {e}")
-            return
         print(f"ERREUR : {e}")
-        sys.exit(1)  # le passage apparaît en échec sur GitHub, qui t'envoie un e-mail
+        if merite_un_email(e, datetime.now(timezone.utc)):
+            sys.exit(1)  # le passage apparaît en échec sur GitHub, qui t'envoie un e-mail
+        print("Pas d'e-mail : nouvel essai au prochain passage.")
 
 
 if __name__ == "__main__":
